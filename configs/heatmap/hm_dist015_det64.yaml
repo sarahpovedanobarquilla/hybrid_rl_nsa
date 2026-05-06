@@ -1,0 +1,31 @@
+experiment_name: heatmap_dist015_det64
+env_id: MiniGrid-Empty-8x8-v0
+seed: 0
+
+training:
+  num_episodes: 500
+  max_steps_per_episode: 200
+  batch_size: 64
+  buffer_capacity: 20000
+  min_buffer_size: 1000
+  train_freq: 1
+
+agent:
+  hidden_dim: 128
+  lr: 0.0005
+  gamma: 0.99
+  target_update_freq: 100
+
+exploration:
+  eps_start: 1.0
+  eps_end: 0.05
+  eps_decay: 0.997
+
+hybrid:
+  use_nsa: true
+  novelty_weight: 0.25
+
+nsa:
+  max_detectors: 64
+  distance_threshold: 0.15
+  detector_lr: 0.05

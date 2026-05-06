@@ -1,0 +1,3 @@
+model,mean_convergence_return,std_convergence_return,mean_convergence_success,std_convergence_success,mean_sample_efficiency_episode,std_sample_efficiency_episode,mean_training_stability,std_training_stability
+baseline_dqn,0.8906171875,0.06017873996195169,0.9879999999999999,0.026832815729997503,39.4,14.51895313030523,0.1741444796418341,0.029182925238750317
+hybrid_dqn_nsa,0.8944890624999999,0.01893539253821196,1.0,0.0,50.6,35.781280021821466,0.16581457939699015,0.015963305681167148

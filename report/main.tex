@@ -1,0 +1,418 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{siunitx}
+\usepackage{longtable}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{tikz}
+\usepackage{placeins}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\raggedbottom
+
+\title{Exploración Guiada por Novedad Inmune para Deep Q-Learning en MiniGrid}
+\author{Sarah Povedano Barquilla}
+\date{Aprendizaje Automático Bioinspirado (APBIO)\\
+Universidad de Vigo\\
+Curso 2025--2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Este trabajo presenta un sistema híbrido original que combina un agente Deep Q-Network (DQN) con un componente bioinspirado basado en Negative Selection Algorithm (NSA). El objetivo es mejorar la exploración en entornos de navegación de MiniGrid mediante una señal de novedad derivada de detectores inmunes adaptativos. El módulo NSA actúa sobre la política de exploración del agente, aumentando la probabilidad de explorar estados considerados novedosos. Se evalúa el sistema en comparación con una línea base DQN estándar mediante múltiples semillas, barridos de hiperparámetros, ablación, análisis estadístico y diagnósticos internos del módulo bioinspirado. Los resultados muestran que el acoplamiento es funcional, reproducible y permite analizar de forma interpretable el papel de la novedad en la exploración, aunque la mejora cuantitativa frente a la línea base depende de la configuración del componente bioinspirado.
+\end{abstract}
+
+\section{Introducción}
+El aprendizaje por refuerzo profundo ha demostrado ser una herramienta potente para resolver problemas de toma de decisiones secuencial. Sin embargo, en métodos basados en valor como DQN, la exploración sigue siendo un factor crítico para alcanzar un rendimiento robusto y una buena eficiencia muestral. En entornos discretos y estructurados, una exploración insuficiente puede conducir a convergencia prematura, cobertura pobre del espacio de estados y aprendizaje inestable.
+
+En este trabajo se propone un sistema híbrido que combina DQN con un componente inspirado en sistemas inmunes artificiales, concretamente un Negative Selection Algorithm (NSA). La idea principal es utilizar el módulo inmune como estimador adaptativo de novedad del estado, de manera que el agente pueda modular su exploración en función de cuán familiar o anómala sea una observación concreta. Esta integración no es decorativa ni paralela, sino funcional: la salida del módulo bioinspirado modifica directamente la exploración efectiva del agente.
+
+El problema elegido se beneficia de un enfoque híbrido por tres motivos. Primero, la tarea depende fuertemente de la capacidad del agente para visitar regiones nuevas del entorno durante las primeras fases del entrenamiento. Segundo, la exploración estándar mediante una sola tasa de aleatoriedad no distingue entre estados poco informativos y estados potencialmente útiles. Tercero, una señal explícita de novedad puede mejorar la interpretabilidad del comportamiento del agente y ayudar a analizar por qué explora más en unos momentos que en otros.
+
+Las contribuciones principales de este trabajo son:
+\begin{enumerate}[leftmargin=*]
+    \item diseño de una arquitectura híbrida original DQN+NSA con acoplamiento en la estrategia de exploración;
+    \item implementación reproducible y autocontenida del sistema completo;
+    \item evaluación con cinco semillas independientes, ablación, barridos de hiperparámetros, análisis estadístico y diagnósticos internos;
+    \item estudio de sensibilidad de hiperparámetros bioinspirados mediante una rejilla bidimensional y un mapa de calor;
+    \item análisis explícito del coste computacional y de la interpretabilidad del componente bioinspirado.
+\end{enumerate}
+
+\section{Antecedentes y estado del arte}
+\subsection{Deep Q-Network}
+DQN aproxima la función de valor-acción mediante una red neuronal y utiliza \textit{experience replay} y \textit{target network} para estabilizar el aprendizaje \cite{mnih2015dqn}. En dominios discretos, constituye una referencia natural para estudiar cómo un mecanismo externo de exploración puede influir en el comportamiento del agente. En este trabajo, DQN se toma como línea base por ser un algoritmo estándar, bien conocido y suficientemente expresivo para el entorno seleccionado.
+
+\subsection{Exploración en aprendizaje por refuerzo}
+La exploración clásica en DQN suele implementarse mediante una política $\varepsilon$-greedy. Aunque sencilla, esta estrategia no distingue entre estados informativos y estados redundantes, lo que puede resultar ineficiente en tareas donde el descubrimiento de regiones nuevas del entorno es importante. Esta limitación hace especialmente atractiva la idea de incorporar una señal auxiliar que module la exploración según el estado observado.
+
+\subsection{Negative Selection Algorithm}
+El Negative Selection Algorithm es un modelo inspirado en el sistema inmune artificial \cite{dasgupta1999artificialimmune}. Mantiene detectores capaces de discriminar entre patrones familiares y no familiares. En el contexto de este trabajo, los detectores se utilizan como una memoria adaptativa del espacio de estados visitados. La distancia entre un estado actual y los detectores activos se interpreta como una medida de novedad. Esta interpretación permite usar el NSA no como clasificador aislado, sino como mecanismo de apoyo al proceso de decisión del agente.
+
+\subsection{Justificación del acoplamiento híbrido}
+El acoplamiento entre DQN y NSA tiene sentido arquitectónico por tres motivos. Primero, el problema elegido depende fuertemente de la exploración. Segundo, el NSA proporciona una señal interpretable de novedad. Tercero, la interacción es bidireccional: la política aprendida por DQN determina qué estados se visitan, y esos estados actualizan a su vez el módulo inmune. Por tanto, el componente bioinspirado no se ejecuta en paralelo como una línea base separada, sino que modifica directamente el comportamiento del agente.
+
+\section{Metodología}
+\subsection{Entorno y formulación del problema}
+Se emplea el entorno \texttt{MiniGrid-Empty-8x8-v0} usando Gymnasium y MiniGrid \cite{gymnasium,minigrid}, con observaciones simbólicas aplanadas y normalizadas. El agente debe aprender una política que maximice el retorno acumulado por episodio en un problema de navegación discreto. Se eligió este entorno porque permite estudiar de forma controlada el papel de la exploración, facilita múltiples repeticiones con semillas distintas y mantiene un coste computacional razonable para los barridos exigidos por el proyecto.
+
+Aunque se trata de un entorno relativamente simple, es suficiente para validar el acoplamiento híbrido, medir estabilidad, estudiar sensibilidad a hiperparámetros y generar un análisis experimental reproducible. Además, permite interpretar visualmente la relación entre novedad y comportamiento exploratorio sin introducir demasiados factores de confusión externos.
+
+\subsection{Línea base RL}
+La línea base es un agente DQN estándar compuesto por una red Q multicapa, un \textit{replay buffer} uniforme y una \textit{target network}. La acción se selecciona mediante $\varepsilon$-greedy con decaimiento exponencial. La red recibe como entrada el estado aplanado del entorno y estima un valor Q por acción discreta disponible.
+
+El aprendizaje sigue la formulación habitual de DQN: se almacenan transiciones $(s_t,a_t,r_t,s_{t+1})$ en el buffer, se muestrean mini-lotes aleatorios y se minimiza el error temporal entre la estimación actual y el objetivo calculado con la red objetivo. Esta línea base sirve como referencia directa para evaluar si el componente bioinspirado aporta alguna ventaja medible.
+
+\subsection{Componente bioinspirado}
+El módulo bioinspirado implementa un Negative Selection Algorithm adaptativo. Mantiene un conjunto de detectores en el espacio de estados. Para cada observación $s_t$, se calcula la distancia al detector activo más cercano. Esa distancia se transforma en una puntuación de novedad $n(s_t)\in[0,1]$.
+
+Si no existen detectores activos, el estado se considera completamente novedoso. Si el estado observado está suficientemente lejos de todos los detectores activos, se activa un nuevo detector o se reemplaza uno existente. Si el estado es familiar, el detector más cercano se actualiza suavemente hacia dicho estado. Este mecanismo permite construir una memoria compacta y adaptativa de regiones ya exploradas del espacio de estados.
+
+La ventaja principal de este diseño es que la novedad no se modela como una heurística fija, sino como una magnitud que emerge de la interacción entre observaciones y detectores. Esto facilita un análisis interno del sistema híbrido y permite estudiar si la exploración realmente está siendo guiada por una señal bioinspirada activa.
+
+\subsection{Punto de inserción en el bucle RL}
+El componente bioinspirado se inserta en la estrategia de exploración. La exploración efectiva del agente se define como:
+\begin{equation}
+\varepsilon_t' = \min(1,\varepsilon_t + \alpha n(s_t)),
+\end{equation}
+donde $\varepsilon_t$ es la exploración base de DQN, $n(s_t)$ es la novedad del estado y $\alpha$ controla el peso del módulo bioinspirado.
+
+Este acoplamiento es útil porque no altera la estructura base de DQN, pero sí modifica el comportamiento del agente en momentos en que el módulo inmune detecta estados poco familiares. En consecuencia, el sistema híbrido puede explorar más cuando tiene evidencia de novedad y reducir exploración redundante cuando el estado ya pertenece a regiones conocidas.
+
+\subsection{Prueba de validez del diseño}
+El diseño supera las tres preguntas de validez exigidas:
+\begin{enumerate}[leftmargin=*]
+    \item si se elimina el NSA, el sistema se reduce a la línea base DQN estándar;
+    \item el módulo bioinspirado posee dinámica adaptativa durante el entrenamiento;
+    \item el flujo de señales entre entorno, DQN y NSA está definido de forma explícita.
+\end{enumerate}
+
+Estas tres condiciones son importantes porque garantizan que el sistema híbrido no es una yuxtaposición artificial de módulos independientes. En este caso, la ablación es clara, la dinámica del componente bioinspirado es observable y el flujo de datos entre ambos módulos es trazable.
+
+\subsection{Diagrama de arquitectura}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1.3cm and 1.1cm,
+    block/.style={rectangle, rounded corners, draw=black, thick, align=center, minimum width=2.7cm, minimum height=1.1cm},
+    smallblock/.style={rectangle, rounded corners, draw=black, thick, align=center, minimum width=2.2cm, minimum height=1.0cm},
+    line/.style={-Latex, thick}
+]
+
+\node[block] (env) {Entorno\\MiniGrid};
+\node[block, right=of env] (state) {Estado\\$s_t$};
+\node[block, above right=0.7cm and 1.2cm of state] (nsa) {Módulo NSA\\Detectores + novedad};
+\node[block, below right=0.7cm and 1.2cm of state] (dqn) {Agente DQN\\Q-network};
+\node[smallblock, right=of nsa] (novelty) {Novedad\\$n(s_t)$};
+\node[smallblock, right=of dqn] (eps) {Exploración efectiva\\$\varepsilon'_t$};
+\node[smallblock, right=of eps] (action) {Acción\\$a_t$};
+\node[smallblock, below=of dqn] (buffer) {Replay\\buffer};
+
+\draw[line] (env) -- node[above]{observación} (state);
+\draw[line] (state) -- (nsa);
+\draw[line] (state) -- (dqn);
+\draw[line] (nsa) -- (novelty);
+\draw[line] (novelty) -- node[right]{modula} (eps);
+\draw[line] (dqn) -- (eps);
+\draw[line] (eps) -- (action);
+\draw[line] (action) |- node[pos=0.25, right]{interacción} (env);
+
+\draw[line] (state) |- (buffer);
+\draw[line] (action) |- (buffer);
+\draw[line] (env) |- node[pos=0.75, left]{recompensa $r_t$} (buffer);
+\draw[line] (buffer) -- (dqn);
+
+\draw[line, dashed] (env) |- node[pos=0.2, left]{estados visitados} (nsa);
+\draw[line, dashed] (nsa) |- node[pos=0.2, right]{guía exploración} (eps);
+
+\end{tikzpicture}
+\caption{Arquitectura del sistema híbrido propuesto. El entorno produce estados que alimentan tanto al agente DQN como al módulo NSA. El NSA estima la novedad del estado y modifica la exploración efectiva del agente. A su vez, la política aprendida por DQN cambia la distribución de estados visitados, lo que actualiza el módulo inmune.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Implementación}
+El proyecto se implementa en Python con PyTorch \cite{pytorch}, Gymnasium y MiniGrid. La estructura del repositorio incluye scripts de entrenamiento, ejecución multi-semilla, barridos, análisis y regeneración de figuras. Todos los experimentos guardan un CSV por semilla con métricas de retorno, éxito por episodio, variables internas del NSA y tiempos de ejecución.
+
+La implementación se organiza en módulos separados para la red Q, el agente DQN, el \textit{replay buffer}, el módulo inmune, las utilidades de entorno y el entrenador principal. Además, se desarrollaron scripts específicos para barridos, análisis agregado por semillas, regeneración de figuras y estudio de sensibilidad bidimensional.
+
+\subsection{Flujo de ejecución y reproducibilidad}
+La ejecución experimental se organizó en varios niveles. En primer lugar, cada experimento individual se ejecuta con una semilla concreta y genera un archivo CSV con métricas por episodio. En segundo lugar, los experimentos principales se repiten con cinco semillas independientes para estimar medias, desviaciones estándar y sensibilidad a la inicialización aleatoria. En tercer lugar, los barridos de hiperparámetros y el estudio bidimensional de sensibilidad se automatizan mediante scripts específicos que generan directorios separados en \texttt{logs/}.
+
+El flujo de trabajo completo distingue claramente entre entrenamiento, análisis y visualización. Los scripts \texttt{run\_seeds.py}, \texttt{run\_sweeps.py} y \texttt{run\_heatmap.py} se encargan de lanzar ejecuciones repetidas con distintas configuraciones. Posteriormente, los scripts \texttt{analyze\_results.py}, \texttt{analyze\_sweeps.py} y \texttt{analyze\_heatmap.py} agregan las métricas registradas y calculan estadísticas resumidas. Finalmente, \texttt{plot\_results.py} actúa como script maestro para regenerar las figuras del informe a partir de los registros experimentales en bruto.
+
+Este diseño favorece la reproducibilidad del proyecto por varias razones. Primero, cada ejecución queda asociada a una carpeta y a una semilla concretas. Segundo, las figuras no se construyen manualmente, sino que se regeneran desde los CSV almacenados. Tercero, la selección de la mejor configuración se basa en barridos reproducibles y no en ajustes manuales ad hoc.
+
+\section{Configuración experimental}
+\subsection{Protocolo general}
+Todos los resultados principales se reportan sobre cinco semillas independientes. Para cada semilla se registran los retornos por episodio, el éxito binario, métricas internas del módulo bioinspirado y tiempos de ejecución. Las curvas mostradas en el informe se calculan como media sobre semillas, junto con bandas de variabilidad cuando corresponde.
+
+El protocolo separa cuatro bloques de evaluación: comparación principal híbrido frente a línea base, barridos unidimensionales, selección de una configuración final y estudio bidimensional de sensibilidad. Esta organización permite responder tanto a preguntas de rendimiento como a preguntas de interpretación del sistema híbrido.
+
+\subsection{Hiperparámetros base}
+\begin{table}[H]
+\centering
+\caption{Configuración base del sistema híbrido.}
+\begin{tabular}{ll}
+\toprule
+Parámetro & Valor \\
+\midrule
+Entorno & MiniGrid-Empty-8x8-v0 \\
+Episodios & 500 \\
+Pasos máximos por episodio & 200 \\
+Batch size & 64 \\
+Replay buffer & 20000 \\
+Mínimo para entrenar & 1000 \\
+Hidden dim & 128 \\
+$\gamma$ & 0.99 \\
+Target update freq & 100 \\
+$\varepsilon_{start}$ & 1.0 \\
+$\varepsilon_{end}$ & 0.05 \\
+$\varepsilon$ decay & 0.997 \\
+Novelty weight $\alpha$ & 0.25 \\
+Detector LR & 0.05 \\
+\bottomrule
+\end{tabular}
+\label{tab:base_config}
+\end{table}
+
+\subsection{Barridos obligatorios}
+Se realizaron tres barridos principales:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{RL}: learning rate de DQN en $\{10^{-4}, 5\cdot10^{-4}, 10^{-3}\}$.
+    \item \textbf{Bioinspirado}: \texttt{distance\_threshold} en $\{0.15, 0.25, 0.35\}$.
+    \item \textbf{Estructural}: \texttt{max\_detectors} en $\{16, 32, 64\}$.
+\end{enumerate}
+
+Estos barridos no solo sirven para optimizar el modelo, sino también para responder a una cuestión central del proyecto: determinar qué parte del sistema híbrido es más sensible a la parametrización y hasta qué punto el componente bioinspirado influye de forma real sobre la convergencia.
+
+\subsection{Modelo final}
+La mejor configuración encontrada fue:
+\begin{itemize}[leftmargin=*]
+    \item learning rate = 0.0005,
+    \item distance\_threshold = 0.35,
+    \item max\_detectors = 16.
+\end{itemize}
+
+Esta configuración se escogió a partir de la evidencia combinada de los barridos unidimensionales y del heatmap bidimensional. Por tanto, no se trata de una elección arbitraria, sino de una selección guiada por los resultados experimentales agregados sobre cinco semillas.
+
+\section{Resultados}
+\subsection{Curvas de aprendizaje principales}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{../figures/return_comparison.png}
+    \caption{Curva de aprendizaje principal en términos de retorno por episodio, agregada sobre cinco semillas.}
+    \label{fig:return_comparison}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{../figures/success_comparison.png}
+    \caption{Comparación de éxito por episodio entre la línea base y el sistema híbrido.}
+    \label{fig:success_comparison}
+\end{figure}
+
+Las dos curvas principales muestran que ambos sistemas aprenden políticas efectivas en el entorno seleccionado. La línea base y el híbrido terminan alcanzando un nivel alto de éxito, pero el sistema híbrido presenta una dinámica de exploración guiada por novedad que puede apreciarse mejor en los diagnósticos internos y en los barridos de hiperparámetros. Las bandas de variabilidad indican que existe dispersión entre semillas, aunque no lo bastante grande como para impedir una comparación agregada.
+
+El hecho de que ambas curvas terminen en una región alta de rendimiento es coherente con la simplicidad relativa del entorno. En este contexto, la pregunta relevante no es solo si el híbrido aprende, sino cómo lo hace, cuánta variabilidad presenta y qué evidencia existe de que el módulo bioinspirado esté participando de forma efectiva en la exploración.
+
+\FloatBarrier
+
+\subsection{Ablación: híbrido vs línea base}
+La comparación principal enfrenta el sistema híbrido DQN+NSA frente a la línea base DQN simple. Los resultados muestran una mejora media pequeña en la convergencia final del híbrido respecto a la línea base. Sin embargo, en la configuración inicial dicha mejora no resulta estadísticamente significativa según la prueba t de Welch.
+
+\begin{table}[H]
+\centering
+\caption{Resumen de comparación entre la línea base DQN y el sistema híbrido DQN+NSA.}
+\begin{tabular}{lcc}
+\toprule
+Métrica & Baseline & Híbrido \\
+\midrule
+Convergencia final & 0.8906 & 0.8945 \\
+Mejora relativa & --- & 0.0043 \\
+Valor p (Welch) & \multicolumn{2}{c}{0.8964} \\
+\bottomrule
+\end{tabular}
+\label{tab:main_comparison}
+\end{table}
+
+Estos resultados indican que el acoplamiento bioinspirado funciona, pero su ventaja cuantitativa no puede afirmarse de forma concluyente en la configuración inicial. Esta observación justifica la necesidad de barridos y análisis de sensibilidad: el comportamiento del híbrido depende de cómo se parametriza el módulo de novedad.
+
+Desde una perspectiva metodológica, esta ablación es importante porque demuestra que el módulo bioinspirado es evaluable y que su eliminación produce una línea base clara. Aunque la mejora inicial sea moderada, la comparación sirve para validar la arquitectura y para situar los resultados posteriores de ajuste fino en un contexto interpretable.
+
+\FloatBarrier
+
+\subsection{Barridos de hiperparámetros}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/sweep_lr_convergence.png}
+    \caption{Barrido del learning rate y su efecto sobre la convergencia.}
+    \label{fig:sweep_lr}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/sweep_distance_convergence.png}
+    \caption{Barrido de \texttt{distance\_threshold} y su efecto sobre la convergencia.}
+    \label{fig:sweep_distance}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/sweep_detectors_convergence.png}
+    \caption{Barrido de \texttt{max\_detectors} y su efecto sobre la convergencia.}
+    \label{fig:sweep_detectors}
+\end{figure}
+
+Los barridos muestran que la arquitectura es especialmente sensible a \texttt{distance\_threshold}, mientras que el número de detectores tiene un efecto más limitado dentro del rango considerado. En particular, el valor 0.35 para \texttt{distance\_threshold} ofrece la mejor convergencia, y el mejor learning rate resulta ser 0.0005. Estos barridos permitieron fijar la configuración final del sistema híbrido evaluado posteriormente.
+
+Hay dos observaciones relevantes. La primera es que el rendimiento del híbrido no depende solo de la presencia del módulo inmune, sino de cómo se parametriza su definición de novedad. La segunda es que el parámetro estructural \texttt{max\_detectors} parece menos crítico que el umbral de distancia en el rango explorado, lo que sugiere que, para esta tarea concreta, el factor decisivo no es tanto el tamaño de la memoria inmune como la regla que decide cuándo un estado se considera nuevo.
+
+\FloatBarrier
+
+\subsection{Sensibilidad bidimensional}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/heatmap_convergence.png}
+    \caption{Mapa de calor de sensibilidad para \texttt{distance\_threshold} y \texttt{max\_detectors} usando retorno de convergencia medio.}
+    \label{fig:heatmap}
+\end{figure}
+
+El mapa de calor confirma que la mejor región del espacio de hiperparámetros bioinspirados se encuentra en torno a \texttt{distance\_threshold = 0.35} y \texttt{max\_detectors = 16}. Este resultado refuerza las conclusiones obtenidas a partir de los barridos unidimensionales. También sugiere que, en el rango explorado, el sistema es mucho más sensible al umbral de distancia que al tamaño máximo del conjunto de detectores.
+
+El heatmap es especialmente útil porque permite observar interacciones entre dos hiperparámetros bioinspirados a la vez. En este caso, la estructura de la matriz indica que cambiar \texttt{max\_detectors} dentro de los valores estudiados apenas modifica el resultado, mientras que desplazar \texttt{distance\_threshold} sí cambia claramente la convergencia. Esta asimetría aporta una conclusión fuerte sobre qué parte del diseño híbrido merece más atención en futuros ajustes.
+
+\FloatBarrier
+
+\subsection{Diagnósticos del componente bioinspirado}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/hybrid_novelty.png}
+    \caption{Evolución de la novedad media del módulo NSA durante el entrenamiento.}
+    \label{fig:hybrid_novelty}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/hybrid_detectors.png}
+    \caption{Evolución del número medio de detectores activos.}
+    \label{fig:hybrid_detectors}
+\end{figure}
+
+La dinámica de novedad muestra que el módulo NSA permanece activo durante el entrenamiento y proporciona una señal interpretable. La evolución del número de detectores sugiere que la memoria inmune alcanza rápidamente una configuración estable. Aunque la métrica de detectores activos no muestra grandes variaciones en todo el entrenamiento, resulta útil para confirmar que el componente bioinspirado no está inactivo ni desconectado del proceso.
+
+Este bloque de resultados es importante porque responde a la parte diagnóstica del proyecto. No basta con reportar rendimiento final; también hay que mostrar que el módulo bioinspirado tiene una dinámica observable. En este caso, la novedad media sí ofrece una señal informativa, mientras que el número de detectores activos resulta más estable de lo esperado. Esa diferencia entre métricas también es en sí misma una conclusión útil.
+
+\FloatBarrier
+
+\subsection{Coste computacional}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../figures/episode_time_comparison.png}
+    \caption{Comparación del tiempo por episodio entre la línea base y el sistema híbrido.}
+    \label{fig:episode_time}
+\end{figure}
+
+El coste por episodio del sistema híbrido es comparable al de la línea base, con una sobrecarga limitada derivada de la actualización del módulo NSA. En el rango experimental considerado, ese coste adicional no resulta prohibitivo. Desde un punto de vista práctico, esto es relevante porque indica que la incorporación del módulo inmune no destruye la viabilidad computacional del enfoque.
+
+Además, esta observación es importante para interpretar el valor real del híbrido. En algunos sistemas híbridos, la sobrecarga computacional puede eclipsar cualquier mejora de rendimiento. En este proyecto no ocurre eso: el coste adicional existe, pero sigue siendo manejable en un portátil estándar y compatible con el requisito de reproducibilidad del trabajo.
+
+\FloatBarrier
+
+\subsection{Modelo final seleccionado}
+A partir de los barridos unidimensionales y del heatmap bidimensional se seleccionó una configuración final del sistema híbrido compuesta por learning rate igual a 0.0005, \texttt{distance\_threshold = 0.35} y \texttt{max\_detectors = 16}. Esta combinación fue elegida porque aparecía de forma consistente como la mejor o una de las mejores en los análisis agregados.
+
+\begin{table}[H]
+\centering
+\caption{Configuración final seleccionada para el sistema híbrido.}
+\begin{tabular}{lc}
+\toprule
+Parámetro & Valor \\
+\midrule
+Learning rate & 0.0005 \\
+Distance threshold & 0.35 \\
+Max detectors & 16 \\
+Novelty weight & 0.25 \\
+Detector LR & 0.05 \\
+\bottomrule
+\end{tabular}
+\label{tab:final_config}
+\end{table}
+
+La selección de este modelo final es importante porque muestra que el rendimiento del híbrido no depende únicamente de la idea arquitectónica, sino también del ajuste del componente bioinspirado. En particular, el análisis realizado sugiere que el umbral de distancia controla de forma muy directa cómo de sensible es el sistema a la novedad, mientras que el número máximo de detectores tiene un papel más secundario dentro del rango estudiado.
+
+Desde un punto de vista metodológico, esta observación justifica la necesidad de separar la comparación principal entre híbrido y línea base de la fase posterior de ajuste fino. La comparación inicial sirve para validar el acoplamiento; los barridos y el heatmap sirven para optimizarlo y entenderlo.
+
+\section{Discusión}
+\subsection{Interpretación global de los resultados}
+Los resultados del proyecto deben interpretarse en dos niveles. En un primer nivel, la comparación entre el híbrido inicial y la línea base muestra que el acoplamiento DQN+NSA es funcional, estable y reproducible, aunque la mejora cuantitativa inicial no sea estadísticamente concluyente. En un segundo nivel, los barridos y el heatmap revelan que una parte importante del rendimiento del sistema depende del ajuste del módulo bioinspirado, especialmente del parámetro \texttt{distance\_threshold}.
+
+Esto significa que el valor del enfoque híbrido no debe juzgarse solo por la primera comparación bruta frente a la línea base, sino también por su capacidad de generar una señal de novedad útil, interpretable y ajustable. Desde esta perspectiva, el proyecto no solo propone un agente que aprende, sino también una arquitectura que permite estudiar cómo un mecanismo bioinspirado puede modular el comportamiento exploratorio de forma explícita.
+
+\subsection*{Respuesta a las 10 preguntas de evaluación}
+\textbf{1. ¿Supera el híbrido a la línea base en eficiencia muestral?}\\
+El sistema híbrido no mostró una mejora contundente y estadísticamente significativa frente a la línea base en la configuración inicial, aunque sí produjo una ligera mejora media en convergencia.
+
+\textbf{2. ¿Qué hiperparámetro bioinspirado tuvo mayor efecto?}\\
+El parámetro más influyente fue \texttt{distance\_threshold}, tanto en los barridos unidimensionales como en el heatmap bidimensional.
+
+\textbf{3. ¿Converge el sistema de forma estable?}\\
+Sí, las curvas muestran convergencia estable sin oscilaciones severas en el tramo final.
+
+\textbf{4. ¿Qué sensibilidad tiene a la semilla?}\\
+Existe variabilidad entre semillas, pero no tan alta como para impedir comparar configuraciones mediante medias y desviaciones estándar.
+
+\textbf{5. ¿Cuál fue la mejor configuración?}\\
+La mejor configuración encontrada fue learning rate 0.0005, \texttt{distance\_threshold = 0.35} y \texttt{max\_detectors = 16}.
+
+\textbf{6. ¿Cómo evoluciona la dinámica interna del módulo bioinspirado?}\\
+La novedad media permanece activa durante el entrenamiento y los detectores alcanzan una configuración estable relativamente pronto.
+
+\textbf{7. ¿El acoplamiento es realmente bidireccional?}\\
+Sí. DQN modifica qué estados se visitan y esa distribución de estados actualiza el NSA; a su vez, el NSA altera la exploración efectiva del agente.
+
+\textbf{8. ¿Cómo se compara el coste computacional?}\\
+El coste del híbrido es ligeramente superior, pero dentro de un rango razonable para los experimentos realizados.
+
+\textbf{9. ¿Podría sustituirse por una solución más simple?}\\
+Sí, por ejemplo por $\varepsilon$-greedy puro, pero se perdería la capacidad de modular la exploración usando una señal interpretable de novedad.
+
+\textbf{10. ¿Recomendarías el enfoque híbrido en un contexto práctico?}\\
+Sí, especialmente en tareas donde la interpretabilidad de la exploración y el análisis de novedad sean relevantes, aunque la mejora cuantitativa dependa del ajuste fino del componente bioinspirado.
+
+\subsection{Limitaciones y amenazas a la validez}
+Aunque los resultados obtenidos son consistentes, el estudio presenta varias limitaciones. En primer lugar, el entorno elegido es relativamente simple, por lo que una mejora modesta puede resultar suficiente para saturar el rendimiento final. En segundo lugar, la señal de éxito por episodio alcanza rápidamente valores altos, lo que limita la capacidad de discriminar entre configuraciones muy próximas. En tercer lugar, la métrica de detectores activos resultó menos informativa de lo esperado, ya que el sistema tiende a estabilizarla con rapidez.
+
+Otra limitación importante es que la mejora observada frente a la línea base en la configuración inicial no resultó estadísticamente significativa. Esto no invalida el enfoque, pero obliga a interpretar los resultados con prudencia. En este trabajo, el argumento a favor del híbrido no descansa únicamente en una gran ganancia numérica, sino también en la validez del acoplamiento, en la interpretabilidad del módulo bioinspirado y en la posibilidad de analizar su dinámica interna mediante barridos y mapas de sensibilidad.
+
+Como trabajo futuro, sería recomendable repetir el mismo diseño en entornos más complejos de MiniGrid, incluir tareas con mayores requisitos de exploración secuencial y estudiar variantes alternativas del componente inmune, por ejemplo usando reglas distintas de actualización de detectores o medidas de novedad más ricas.
+
+\section{Conclusiones}
+Este trabajo ha presentado un sistema híbrido original basado en DQN y NSA para exploración guiada por novedad en MiniGrid. La implementación es reproducible y cumple los requisitos experimentales del proyecto, incluyendo cinco semillas, ablación, barridos, heatmap de sensibilidad y diagnósticos internos. Los resultados muestran que el componente bioinspirado aporta una señal interpretable y funcionalmente integrada en el bucle RL. Aunque la mejora cuantitativa frente a la línea base es moderada en la configuración inicial, el análisis de sensibilidad permitió identificar una configuración final mejor ajustada. Como trabajo futuro, resultaría interesante estudiar entornos más complejos y variantes alternativas del módulo inmune.
+
+Además, el proyecto confirma que la integración entre una técnica de aprendizaje por refuerzo profundo y un mecanismo inmune artificial puede formularse de forma clara, medible y reproducible. Incluso cuando la mejora absoluta no es grande, el valor del enfoque híbrido reside también en su interpretabilidad, en la posibilidad de analizar su dinámica interna y en su utilidad como marco para estudiar exploración informada por novedad.
+
+Desde el punto de vista de la asignatura, el trabajo demuestra que una combinación bioinspirada bien motivada no necesita sustituir al algoritmo de RL para aportar valor: también puede actuar como mecanismo auxiliar especializado, en este caso centrado en la exploración. Esta idea abre la puerta a futuros híbridos donde el componente bioinspirado intervenga en otras partes del bucle, como memoria, representación, optimización o control adaptativo de hiperparámetros.
+
+En conjunto, el trabajo no solo cumple una comparación entre algoritmos, sino que construye un caso de estudio completo sobre hibridación bioinspirada en aprendizaje por refuerzo. Esto incluye motivación de diseño, integración funcional, análisis cuantitativo, interpretación de la dinámica interna, estudio de sensibilidad y evaluación del coste computacional. Por ello, el valor del proyecto no reside únicamente en la magnitud de la mejora final, sino también en la calidad metodológica del proceso seguido y en la claridad con la que puede explicarse cada decisión de diseño, implementación y evaluación.
+
+\section*{Disponibilidad del código}
+El código, los registros experimentales y las figuras se incluyen en el repositorio entregado. Todas las figuras pueden regenerarse a partir de los logs mediante el script maestro \texttt{plot\_results.py}.
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}

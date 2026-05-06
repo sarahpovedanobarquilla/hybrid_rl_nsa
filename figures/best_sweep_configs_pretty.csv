@@ -1,0 +1,4 @@
+experiment,mean_convergence_return,std_convergence_return,mean_convergence_success,std_convergence_success,mean_sample_efficiency_episode,std_sample_efficiency_episode,mean_training_stability,std_training_stability,sweep_group
+sweep_lr_0p0005,0.8944890624999999,0.0189353925382119,1.0,0.0,58.6,39.348443425375805,0.1658145793969901,0.0159633056811671,lr
+sweep_dist_0p35,0.906146875,0.0187954400558893,1.0,0.0,48.4,32.99696955782455,0.1710659432117676,0.0252315013845919,distance_threshold
+sweep_det_16,0.8944890624999999,0.0189353925382119,1.0,0.0,58.6,39.348443425375805,0.1658145793969901,0.0159633056811671,max_detectors

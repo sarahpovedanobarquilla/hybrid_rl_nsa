@@ -1,0 +1,2 @@
+experiment,distance_threshold,max_detectors,mean_convergence_return,std_convergence_return,mean_convergence_success,std_convergence_success
+heatmap_dist035_det16,0.35,16,0.9061468749999999,0.01879544005588937,1.0,0.0
